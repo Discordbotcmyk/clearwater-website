@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Student Portal | Clearwater High School</title>
+  <link rel="icon" href="/images/logo.png">
+  <link rel="stylesheet" href="/css/portal.css?v=7">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#courses"><img src="/images/logo.png" alt=""><span>Student Portal</span></a>
+    <nav id="nav">
+      <a href="#counseling" data-page="counseling">Counseling Request</a>
+      <a href="#courses" data-page="courses">Courses</a>
+    </nav>
+    <div class="right">
+      <div class="bellwrap">
+        <button class="iconbtn" id="bell" aria-label="Notifications">&#128276;<span class="dot" id="dot" hidden></span></button>
+        <div class="dropdown" id="notes" hidden></div>
+      </div>
+      <span id="who"></span>
+      <a href="/auth/logout">Sign out</a>
+    </div>
+  </header>
+  <main class="wrap" id="main"></main>
+  <div id="toasts"></div>
+  <script src="/js/ui.js"></script>
+  <script src="/js/student.js"></script>
+</body>
+</html>

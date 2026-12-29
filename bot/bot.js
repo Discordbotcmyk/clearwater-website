@@ -1,0 +1,171 @@
+const {
+  Client, GatewayIntentBits, ModalBuilder, TextInputBuilder, TextInputStyle,
+  ActionRowBuilder, MessageFlags, Events,
+} = require('discord.js');
+const R = require('./roles');
+const movement = require('./movement');
+const { db, save } = require('../db');
+const { lookupRoblox, setGroupRole } = require('../roblox');
+
+const client = new Client({
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers],
+});
+
+// Strips stray spaces or quotes from the .env value.
+const guildId = () => String(process.env.GUILD_ID || '').replace(/["'\s]/g, '');
+
+// Prints which bot is logged in and which servers it can actually see.
+async function logGuildHelp() {
+  console.error(`GUILD_ID "${guildId()}" does not match any server this bot is in.`);
+  console.error(`Logged in as: ${client.user?.tag || 'not logged in yet'}`);
+  try {
+    const guilds = await client.guilds.fetch();
+    if (!guilds.size) console.error('The bot is not in any server. Invite it first.');
+    guilds.forEach((g) => console.error(`  Bot is in: ${g.name} (${g.id})`));
+  } catch (e) {
+    console.error('Could not list servers:', e.message);
+  }
+}
+
+async function getGuild() {
+  if (!guildId()) throw new Error('GUILD_ID is missing from your .env file.');
+  try {
+    return await client.guilds.fetch(guildId());
+  } catch (e) {
+    if (e.code === 10004) await logGuildHelp();
+    throw e;
+  }
+}
+
+// Works out everything a server member is allowed to do from their roles.
+function accessFor(member) {
+  const has = (id) => Boolean(id) && member.roles.cache.has(id);
+  const gradeEntry = Object.entries(R.grades).find(([, id]) => has(id));
+  const isDistrict = has(R.districtTeam);
+  return {
+    grade: gradeEntry ? Number(gradeEntry[0]) : null,
+    isStudent: Boolean(gradeEntry),
+    isTeacher: has(R.instructional),
+    // District Team gets everything Campus Leadership can see and do.
+    isAdmin: isDistrict || has(R.campusLeadership),
+    isCounselor: isDistrict || has(R.guidanceCounselor),
+    isOfficeSecretary: has(R.officeSecretary),
+    isOfficeManager: has(R.officeManager),
+    isOffice: isDistrict || has(R.officeSecretary) || has(R.officeManager),
+    isDistrict,
+    displayName: member.displayName,
+  };
+}
+
+async function getMemberAccess(userId) {
+  let member;
+  try {
+    const guild = await getGuild();
+    member = await guild.members.fetch(userId);
+  } catch (e) {
+    if (e.code !== 10007) console.error('Could not check member access:', e.message);
+    return null; // not in the server, or the server could not be reached
+  }
+  return accessFor(member);
+}
+
+// Every server member who holds at least one staff role (used by the roster refresh).
+// Errors are passed on so a failed lookup is not treated as an empty staff list.
+async function getStaffMembers() {
+  const guild = await getGuild();
+  const members = await guild.members.fetch();
+  return [...members.values()]
+    .filter((m) => !m.user.bot)
+    .map((m) => ({ id: m.id, displayName: m.displayName, access: accessFor(m) }))
+    .filter(({ access: a }) => a.isTeacher || a.isAdmin || a.isCounselor || a.isOffice || a.isDistrict);
+}
+
+/* ---------- /registration ---------- */
+const cleanName = (v) => {
+  const s = String(v || '').trim().slice(0, 40);
+  return /^\p{L}[\p{L}'\- ]*$/u.test(s) ? s : '';
+};
+
+const inputRow = (id, label, max, placeholder) =>
+  new ActionRowBuilder().addComponents(
+    new TextInputBuilder()
+      .setCustomId(id).setLabel(label).setStyle(TextInputStyle.Short)
+      .setMaxLength(max).setPlaceholder(placeholder).setRequired(true)
+  );
+
+async function handleRegistration(i) {
+  const reply = (content) => i.reply({ content, flags: MessageFlags.Ephemeral });
+  const first = cleanName(i.fields.getTextInputValue('first'));
+  const last = cleanName(i.fields.getTextInputValue('last'));
+  const grade = Number(i.fields.getTextInputValue('grade').trim());
+
+  if (!first || !last) return reply('Please enter your first and last name using letters only.');
+  if (!R.grades[grade]) return reply('Grade level must be 10, 11 or 12.');
+
+  const member = i.member;
+  if (Object.values(R.grades).some((id) => id && member.roles.cache.has(id))) {
+    return reply('You are already registered. If something is wrong, please contact the school office or a guidance counselor.');
+  }
+
+  await i.deferReply({ flags: MessageFlags.Ephemeral });
+  const done = (content) => i.editReply(content);
+  const rb = await lookupRoblox(i.fields.getTextInputValue('roblox').trim());
+  if (!rb) return done('That Roblox username was not found.');
+  if (Object.values(db.students).some((s) => s.robloxId === rb.id && s.id !== member.id)) {
+    return done('That Roblox account is already registered. Please contact the school office.');
+  }
+
+  try {
+    await member.roles.add(R.grades[grade]);
+  } catch (e) {
+    console.error('Could not add grade role:', e.message);
+    return done('I could not give you your grade role. Please contact a school campus leadership member.');
+  }
+
+  // Same process as the website, so we can write straight to its data.
+  db.students[member.id] = { ...(db.students[member.id] || {}), id: member.id, first, last, roleGrade: grade, robloxId: rb.id, robloxUsername: rb.name };
+  save();
+  const problem = await setGroupRole(rb.id, grade);
+  return done((problem ? `Your Roblox group role was not set: ${problem}\n` : 'Your Roblox group role was set.\n') + `You are registered as ${first} ${last} in grade ${grade}. You can now sign in to the Student Portal.`);
+}
+
+client.once(Events.ClientReady, async () => {
+  console.log(`Bot online as ${client.user.tag}`);
+  movement.startQueue(client);
+  try {
+    const guild = await getGuild();
+    console.log(`Connected to server: ${guild.name}`);
+    await guild.commands.set([
+      { name: 'registration', description: 'Register as a Clearwater High School student' },
+      movement.command,
+    ]);
+  } catch (e) {
+    console.error('Could not register slash commands:', e.message);
+  }
+});
+
+client.on(Events.InteractionCreate, async (i) => {
+  try {
+    if (i.guildId !== guildId()) return;
+    if (await movement.handle(i)) return;
+    if (i.isChatInputCommand() && i.commandName === 'registration') {
+      const modal = new ModalBuilder()
+        .setCustomId('registration_modal')
+        .setTitle('Clearwater High School Registration')
+        .addComponents(
+          inputRow('first', 'Student first name', 40, 'First name'),
+          inputRow('last', 'Student last name', 40, 'Last name'),
+          inputRow('grade', 'Grade level (10, 11 or 12)', 2, '10, 11 or 12'),
+          inputRow('roblox', 'Roblox username', 20, 'Username, not display name')
+        );
+      return await i.showModal(modal);
+    }
+    if (i.isModalSubmit() && i.customId === 'registration_modal') return await handleRegistration(i);
+  } catch (e) {
+    console.error(e);
+  }
+});
+
+client.login(process.env.BOT_TOKEN).catch((e) => console.error('Bot login failed:', e.message));
+
+module.exports = { client, getMemberAccess, getStaffMembers };
