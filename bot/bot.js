@@ -11,6 +11,8 @@ const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers],
 });
 
+const JOIN_ROLE = '1586649100911247454';
+
 // Strips stray spaces or quotes from the .env value.
 const guildId = () => String(process.env.GUILD_ID || '').replace(/["'\s]/g, '');
 
@@ -79,6 +81,29 @@ async function getStaffMembers() {
     .map((m) => ({ id: m.id, displayName: m.displayName, access: accessFor(m) }))
     .filter(({ access: a }) => a.isTeacher || a.isAdmin || a.isCounselor || a.isOffice || a.isDistrict);
 }
+
+/* ---------- New members ---------- */
+client.on(Events.GuildMemberAdd, async (member) => {
+  if (member.guild.id !== guildId() || member.user.bot) return;
+
+  try {
+    await member.roles.add(JOIN_ROLE);
+  } catch (e) {
+    console.error('Could not add the join role:', e.message);
+  }
+
+  try {
+    const id = process.env.WELCOME_CHANNEL_ID;
+    const channel = id ? await member.guild.channels.fetch(id) : member.guild.systemChannel;
+    if (!channel) return console.error('No welcome channel. Set WELCOME_CHANNEL_ID.');
+    await channel.send({
+      content: `Welcome <@${member.id}>! to **<:CHS:1586984953101418663> Clearwater High School**.`,
+      allowedMentions: { users: [member.id] },
+    });
+  } catch (e) {
+    console.error('Could not send the welcome message:', e.message);
+  }
+});
 
 /* ---------- /registration ---------- */
 const cleanName = (v) => {
