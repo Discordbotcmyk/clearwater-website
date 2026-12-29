@@ -4,11 +4,12 @@ const {
 } = require('discord.js');
 const R = require('./roles');
 const movement = require('./movement');
+const devwork = require('./devwork');
 const { db, save } = require('../db');
 const { lookupRoblox, setGroupRole } = require('../roblox');
 
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers],
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildVoiceStates],
 });
 
 const JOIN_ROLE = '1586649100911247454';
@@ -163,6 +164,7 @@ client.once(Events.ClientReady, async () => {
     await guild.commands.set([
       { name: 'registration', description: 'Register as a Clearwater High School student' },
       movement.command,
+      devwork.command,
     ]);
   } catch (e) {
     console.error('Could not register slash commands:', e.message);
@@ -173,6 +175,7 @@ client.on(Events.InteractionCreate, async (i) => {
   try {
     if (i.guildId !== guildId()) return;
     if (await movement.handle(i)) return;
+    if (await devwork.handle(i)) return;
     if (i.isChatInputCommand() && i.commandName === 'registration') {
       const modal = new ModalBuilder()
         .setCustomId('registration_modal')
