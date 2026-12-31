@@ -17,7 +17,6 @@ const BY_GRADE = {
   ],
 };
 
-
 const all = [];
 for (const [grade, list] of Object.entries(BY_GRADE)) {
   for (const [key, name, period] of list) {
@@ -40,8 +39,10 @@ module.exports = {
     all.push(apply(course));
   },
   removeCourse(id) {
+    const index = all.findIndex((c) => c.id === id);
+    if (index === -1) return;
     (db.removedCourses ||= []).push(id);
-    all.splice(all.findIndex((c) => c.id === id), 1);
+    all.splice(index, 1);
   },
   allCourses: () => all,
   coursesForGrade: (g) => all.filter((c) => c.grade === g),
