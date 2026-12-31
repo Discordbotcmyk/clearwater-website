@@ -55,6 +55,7 @@ function accessFor(member) {
     isOffice: has(R.districtTeam) || has(R.officeSecretary) || has(R.officeManager),
     isDistrict: has(R.districtTeam),
     isDiscipline: R.disciplineTeam.some(has),
+    isOpsAP: R.operationsAP.every(has),
     displayName: member.displayName,
   };
 }
@@ -79,7 +80,7 @@ async function getStaffMembers() {
   return [...members.values()]
     .filter((m) => !m.user.bot)
     .map((m) => ({ id: m.id, displayName: m.displayName, access: accessFor(m) }))
-    .filter(({ access: a }) => a.isTeacher || a.isAdmin || a.isCounselor || a.isOffice || a.isDistrict || a.isDiscipline);
+    .filter(({ access: a }) => a.isTeacher || a.isAdmin || a.isCounselor || a.isOffice || a.isDistrict || a.isDiscipline || a.isOpsAP);
 }
 
 /* ---------- New members ---------- */
