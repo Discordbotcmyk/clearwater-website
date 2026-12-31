@@ -76,8 +76,16 @@ async function getMemberAccess(userId) {
 // Errors are passed on so a failed lookup is not treated as an empty staff list.
 async function getStaffMembers() {
   const guild = await getGuild();
-  const members = await guild.members.fetch();
-  return [...members.values()]
+  // Read the list in pages over the REST API. members.fetch() is rate limited by Discord's gateway.
+  const members = [];
+  let after = '0';
+  for (;;) {
+    const page = await guild.members.list({ limit: 1000, after });
+    members.push(...page.values());
+    if (page.size < 1000) break;
+    after = page.lastKey();
+  }
+  return members
     .filter((m) => !m.user.bot)
     .map((m) => ({ id: m.id, displayName: m.displayName, access: accessFor(m) }))
     .filter(({ access: a }) => a.isTeacher || a.isAdmin || a.isCounselor || a.isOffice || a.isDistrict || a.isDiscipline || a.isOpsAP);
