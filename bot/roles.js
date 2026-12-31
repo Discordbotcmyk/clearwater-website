@@ -9,5 +9,6 @@ module.exports = {
   guidanceCounselor: process.env.ROLE_GUIDANCE_COUNSELOR,
   officeSecretary: process.env.ROLE_OFFICE_SECRETARY,
   districtTeam: process.env.ROLE_DISTRICT_TEAM || '1586516266754248755',
+  disciplineTeam: ['1586516648221872168', '1586516785971073155'],
   officeManager: process.env.ROLE_OFFICE_MANAGER,
 };
