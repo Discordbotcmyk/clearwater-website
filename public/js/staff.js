@@ -6,9 +6,10 @@
 
   function links() {
     const l = [['courses', 'Courses'], ['discipline', 'Discipline']];
-    if (ME.flags.counselor || ME.flags.admin) l.push(['counseling', 'Counseling']);
+    if (ME.flags.counselor || ME.flags.admin || ME.flags.discipline) l.push(['counseling', 'Counseling']);
     if (ME.seeAll) l.push(['students', 'Students']);
     if (ME.flags.admin) l.push(['referrals', 'Referrals'], ['teachers', 'Teachers'], ['roster', 'Roster'], ['namereq', 'Name Requests'], ['careers', 'Careers']);
+    if (ME.flags.discipline && !ME.flags.admin) l.push(['referrals', 'Referrals']);
     if (ME.flags.district) l.push(['district', 'District Team']);
     l.push(['mail', 'Mail'], ['profile', 'My Profile']);
     return l;
@@ -264,7 +265,7 @@
     r.details && h('p', {}, h('b', {}, 'Details: '), r.details),
     r.extra && h('p', {}, h('b', {}, 'Also: '), r.extra),
     r.pullTime && h('p', {}, h('b', {}, 'Pull from class: '), r.pullTime),
-    r.status === 'open' && h('p', {}, h('br'), h('button', { class: 'btn small', onclick: async () => { await api(`/api/staff/counseling/${r.id}/handle`, { method: 'POST', body: {} }); reload(); } }, 'Mark handled')));
+    r.status === 'open' && (ME.flags.counselor || ME.flags.admin) && h('p', {}, h('br'), h('button', { class: 'btn small', onclick: async () => { await api(`/api/staff/counseling/${r.id}/handle`, { method: 'POST', body: {} }); reload(); } }, 'Mark handled')));
 
   async function vCounseling() {
     const { requests } = await api('/api/staff/counseling');
@@ -307,7 +308,8 @@
     h('span', { class: 'tag ' + (d.status === 'pending' ? 'open' : 'done') }, d.status), h('span', { class: 'tag' }, d.reason),
     h('h2', {}, `${d.studentName} · Grade ${d.grade}`), h('p', {}, d.narrative),
     h('p', { class: 'muted' }, `Written by ${d.by} on ${new Date(d.createdAt).toLocaleDateString()}`),
-    d.status === 'pending' && ME.flags.admin && h('p', {}, h('br'), h('button', { class: 'btn small', onclick: async () => { await api(`/api/staff/discipline/${d.id}/review`, { method: 'POST', body: {} }); route(); } }, 'Mark reviewed')));
+    d.handledBy && h('p', { class: 'muted' }, `Handled by ${d.handledBy}`),
+    d.status === 'pending' && (ME.flags.admin || ME.flags.discipline) && h('p', {}, h('br'), h('button', { class: 'btn small', onclick: async () => { await api(`/api/staff/discipline/${d.id}/handle`, { method: 'POST', body: {} }); route(); } }, 'Mark handled')));
 
   async function vReferrals() {
     const { referrals } = await api('/api/staff/discipline');
