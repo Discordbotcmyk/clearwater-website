@@ -339,8 +339,15 @@
       const name = h('input', { value: c.name, maxlength: 80 });
       const grade = h('select', {}, [10, 11, 12].map((g) => h('option', { value: g, selected: g === c.grade }, 'Grade ' + g)));
       return h('tr', {}, h('td', {}, name), h('td', {}, grade),
-        h('td', {}, h('button', { class: 'btn small', onclick: () => send('/api/staff/district/course/' + c.id, { name: name.value, grade: grade.value }) }, 'Save')));
+        h('td', {}, h('button', { class: 'btn small', onclick: () => send('/api/staff/district/course/' + c.id, { name: name.value, grade: grade.value }) }, 'Save'), ' ', h('button', { class: 'btn small ghost', onclick: async () => {
+          if (confirm(`Remove ${c.name}?`) && await call('/api/staff/district/course/' + c.id, 'DELETE')) vDistrict();
+        } }, 'Remove')));
     };
+    const newName = h('input', { maxlength: 80, placeholder: 'New course name' });
+    const newGrade = h('select', {}, [10, 11, 12].map((g) => h('option', { value: g }, 'Grade ' + g)));
+    const addRow = h('p', {}, newName, newGrade, h('button', { class: 'btn small', onclick: async () => {
+      if (await call('/api/staff/district/courses', 'POST', { name: newName.value, grade: newGrade.value })) vDistrict();
+    } }, 'Add course'));
     const titleRow = (p) => {
       const title = h('input', { value: p.title, maxlength: 60, placeholder: 'Exact position, e.g. Superintendent' });
       return h('tr', {}, h('td', {}, p.name), h('td', {}, p.active ? p.position || 'None' : 'No staff role'), h('td', {}, title),
@@ -358,7 +365,7 @@
     mount(main, h('h1', {}, 'District Team'),
       h('h2', {}, 'Roster positions'), h('p', {}, refresh), table(['Name', 'Position', 'Exact position', ''], d.staff.map(titleRow)),
       h('h2', {}, 'Staff usernames and roster pictures'), table(['Name', 'Roblox username', 'Picture (under 200 KB)', ''], d.staff.map(person)),
-      h('h2', {}, 'Courses'), table(['Course name', 'Grade', ''], d.courses.map(course)));
+      h('h2', {}, 'Courses'), addRow, table(['Course name', 'Grade', ''], d.courses.map(course)));
   }
 
   async function vRoster() {
@@ -403,37 +410,65 @@
         h('button', { class: 'btn small ghost', onclick: async () => { await api(`/api/staff/name-requests/${r.id}/deny`, { method: 'POST', body: {} }); vNameRequests(); } }, 'Deny')))) : h('p', { class: 'muted' }, 'No requests.'));
   }
 
+  const popup = (...content) => {
+    const box = h('div', { class: 'mail-backdrop' });
+    box.append(h('div', { class: 'mail-modal' }, content, h('p', {}, h('button', { class: 'btn ghost', onclick: () => box.remove() }, 'Close'))));
+    document.body.append(box);
+    return box;
+  };
+  const call = async (url, method, body) => {
+    try { await api(url, { method, body }); return true; } catch (e) { toast(e.message); return false; }
+  };
+
+  // The same form adds a new position and edits an existing one.
+  function positionForm(p, done) {
+    const title = h('input', { value: p?.title || '' }), logo = imageInput();
+    const desc = h('textarea', { rows: 4 }, p?.description || '');
+    const qs = h('textarea', { rows: 5, placeholder: 'One application question per line' }, (p?.questions || []).join('\n'));
+    return h('div', { class: 'panel' }, h('h2', {}, p ? 'Edit position' : 'Add a position'),
+      field('Position name', title), field(p ? 'New image (leave empty to keep)' : 'Position image', logo), field('Description', desc), field('Application questions', qs),
+      h('button', { class: 'btn', onclick: async () => {
+        const body = { title: title.value, description: desc.value, questions: qs.value.split('\n'), logo: await readImage(logo.files[0]) };
+        if (!(await call(p ? `/api/staff/positions/${p.id}/edit` : '/api/staff/positions', 'POST', body))) return;
+        toast(p ? 'Saved. It updates in 15 seconds.' : 'Position added');
+        if (p) setTimeout(() => { if (location.hash === '#careers') vCareers(); }, 16000);
+        done();
+      } }, p ? 'Save' : 'Add position'));
+  }
+
   async function vCareers() {
     const d = await api('/api/staff/careers');
-    const title = h('input'), desc = h('textarea', { rows: 4 }), qs = h('textarea', { rows: 4, placeholder: 'One application question per line' });
-    const logo = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp' });
-    const form = h('div', { class: 'panel' }, h('h2', {}, 'Add a position'),
-      field('Position name', title), field('Position logo', logo), field('Description', desc), field('Application questions', qs),
-      h('button', { class: 'btn', onclick: async () => {
-        let dataUrl = '';
-        const f = logo.files[0];
-        if (f) {
-          if (f.size > 200000) return toast('Logo must be under 200 KB.');
-          dataUrl = await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(f); });
-        }
-        try {
-          await api('/api/staff/positions', { method: 'POST', body: { title: title.value, description: desc.value, logo: dataUrl, questions: qs.value.split('\n') } });
-          toast('Position added'); vCareers();
-        } catch (e) { toast(e.message); }
-      } }, 'Add position'));
     const positions = d.positions.map((p) => h('div', { class: 'panel' }, h('b', {}, p.title), ' ',
-      h('button', { class: 'btn small ghost', onclick: async () => { if (confirm('Delete this position?')) { await api('/api/staff/positions/' + p.id, { method: 'DELETE' }); vCareers(); } } }, 'Delete')));
-    const appCard = (a) => h('div', { class: 'panel' }, h('span', { class: 'tag' }, a.positionTitle),
+      h('button', { class: 'btn small', onclick: () => { const box = popup(positionForm(p, () => box.remove())); } }, 'Edit'), ' ',
+      h('button', { class: 'btn small ghost', onclick: async () => { if (confirm('Move this position to the archive?') && await call('/api/staff/positions/' + p.id, 'DELETE')) vCareers(); } }, 'Delete')));
+    const decide = (a) => {
+      const choose = async (decision) => {
+        box.remove();
+        if (await call(`/api/staff/applications/${a.id}/handle`, 'POST', { decision })) { toast(decision === 'approve' ? 'Approved and messaged' : 'Denied'); vCareers(); }
+      };
+      const box = popup(h('h2', {}, `Approve or deny ${a.name}?`),
+        h('button', { class: 'btn', onclick: () => choose('approve') }, 'Approve'), ' ',
+        h('button', { class: 'btn ghost', onclick: () => choose('deny') }, 'Deny'));
+    };
+    const appCard = (a) => h('div', { class: 'panel' }, h('span', { class: 'tag' }, a.positionTitle), a.decision && h('span', { class: 'tag done' }, a.decision),
       h('h2', {}, a.name), h('p', { class: 'muted' }, 'Discord: ' + a.discord),
       a.answers.map((x) => h('p', {}, h('b', {}, x.q), h('br'), x.a || '(blank)')),
-      a.status === 'awaiting' && h('p', {}, h('br'), h('button', { class: 'btn small', onclick: async () => { await api(`/api/staff/applications/${a.id}/handle`, { method: 'POST', body: {} }); vCareers(); } }, 'Handled')),
-      a.status === 'archived' && h('p', {}, h('br'), h('button', { class: 'btn small ghost', onclick: async () => {
-        if (confirm('Permanently delete this archived application?')) { await api('/api/staff/applications/' + a.id, { method: 'DELETE' }); vCareers(); }
-      } }, 'Delete')));
-    const awaiting = d.applications.filter((a) => a.status === 'awaiting'), archive = d.applications.filter((a) => a.status === 'archived');
-    mount(main, h('h1', {}, 'Careers'), form, h('h2', {}, 'Open positions'), positions.length ? positions : h('p', { class: 'muted' }, 'None yet.'),
+      a.status === 'awaiting' && h('button', { class: 'btn small', onclick: () => decide(a) }, 'Handle'),
+      a.status === 'archived' && h('button', { class: 'btn small ghost', onclick: async () => {
+        if (confirm('Permanently delete this application?') && await call('/api/staff/applications/' + a.id, 'DELETE')) vCareers();
+      } }, 'Delete'));
+    const openArchive = () => {
+      const box = popup(h('h2', {}, 'Archived positions'), d.archived.length ? d.archived.map((p) => h('p', {}, h('b', {}, p.title), ' ',
+        h('button', { class: 'btn small', onclick: async () => {
+          if (confirm('Restore this position? Its old responses will be deleted.') && await call(`/api/staff/positions/${p.id}/restore`, 'POST', {})) { box.remove(); vCareers(); }
+        } }, 'Restore'))) : h('p', { class: 'muted' }, 'Nothing archived.'));
+    };
+    const fab = h('button', { class: 'btn', onclick: openArchive }, '🗄 Archive');
+    Object.assign(fab.style, { position: 'fixed', right: '24px', bottom: '24px' });
+    const awaiting = d.applications.filter((a) => a.status === 'awaiting'), handled = d.applications.filter((a) => a.status === 'archived');
+    mount(main, h('h1', {}, 'Careers'), positionForm(null, vCareers), h('h2', {}, 'Your open positions'), positions.length ? positions : h('p', { class: 'muted' }, 'None yet.'),
       h('h2', {}, `Awaiting applications (${awaiting.length})`), awaiting.length ? awaiting.map(appCard) : h('p', { class: 'muted' }, 'None awaiting.'),
-      h('h2', {}, `Archive (${archive.length})`), archive.length ? archive.map(appCard) : h('p', { class: 'muted' }, 'Nothing archived.'));
+      h('h2', {}, `Handled applications (${handled.length})`), handled.length ? handled.map(appCard) : h('p', { class: 'muted' }, 'None yet.'), fab);
   }
 
   /* ---------- School mail ---------- */
