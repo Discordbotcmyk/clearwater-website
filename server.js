@@ -431,8 +431,8 @@ T.post('/roster/refresh', adminOnly, async (req, res) => {
       let p = db.staff[m.id];
       if (!p) {
         const n = parseName(m.displayName);
-        if (!n) { needSignIn++; continue; } // name unknown until they sign in
-        p = db.staff[m.id] = { id: m.id, courses: [], first: n.first, last: n.last, onboarded: false };
+        if (!n) needSignIn++; // listed by their Discord name until they sign in
+        p = db.staff[m.id] = { id: m.id, courses: [], ...(n || {}), onboarded: false };
         added++;
       } else if (!p.first) {
         const n = parseName(m.displayName);
@@ -635,7 +635,8 @@ const picture = (v) => typeof v === 'string' && v.length < 300_000 && /^data:ima
 
 T.get('/district', districtOnly, (req, res) => res.json({
   courses: allCourses(),
-  staff: Object.values(db.staff).map((p) => ({ id: p.id, name: staffName(p), roblox: p.robloxUsername || '' })),
+  staff: Object.values(db.staff).map((p) => ({ id: p.id, name: staffName(p), roblox: p.robloxUsername || '', position: p.positionOverride || p.rolePosition || '', title: p.title || '', active: p.active !== false }))
+    .sort((a, b) => a.name.localeCompare(b.name)),
 }));
 
 T.post('/district/staff/:id', districtOnly, async (req, res) => {
@@ -649,6 +650,14 @@ T.post('/district/staff/:id', districtOnly, async (req, res) => {
     Object.assign(p, { robloxUsername: rb.name, robloxId: rb.id, avatar: rb.avatar });
   }
   if (req.body.picture) p.customAvatar = req.body.picture;
+  save();
+  res.json({ ok: true });
+});
+
+T.post('/district/title/:id', districtOnly, (req, res) => {
+  const p = db.staff[req.params.id];
+  if (!p) return bad(res, 'Staff member not found', 404);
+  p.title = str(req.body.title, 60);
   save();
   res.json({ ok: true });
 });
@@ -840,10 +849,10 @@ T.delete('/applications/:id', adminOnly, (req, res) => {
 /* ================= PUBLIC API ================= */
 app.get('/api/roster', (req, res) => {
   const staff = Object.values(db.staff)
-    .filter((p) => p.active !== false && p.first && p.last)
+    .filter((p) => p.active !== false && (p.first || p.displayName))
     .map((p) => {
       const position = p.positionOverride || p.rolePosition;
-      return { name: `${p.first} ${p.last}`, last: p.last, position, subject: position === 'Instructional' ? subjectOf(p) : '', avatar: p.customAvatar || p.avatar || '' };
+      return { name: staffName(p), last: p.last || p.displayName || '', position, title: p.title || '', subject: position === 'Instructional' ? subjectOf(p) : '', avatar: p.customAvatar || p.avatar || '' };
     })
     .filter((p) => p.position)
     .sort((a, b) => POSITIONS.indexOf(a.position) - POSITIONS.indexOf(b.position) || a.last.localeCompare(b.last))
