@@ -18,6 +18,8 @@ db.drafts ||= {};
 const app = express();
 const isProd = process.env.NODE_ENV === 'production';
 const GRADES = [10, 11, 12];
+// District Team always shows as District Team, even over a saved position.
+const shownPosition = (p) => (p.isDistrict ? 'District Team' : p.positionOverride || p.rolePosition);
 const POSITIONS = ['District Team', 'Campus Leadership', 'Discipline Team', 'Guidance Counselor', 'Office Manager', 'Office Secretary', 'Instructional'];
 const REASONS = [
   'Disrespect toward staff', 'Disruption in class', 'Tardy / skipping class',
@@ -71,7 +73,7 @@ const bad = (res, msg, code = 400) => res.status(code).json({ error: msg });
 const me = (req) => req.session.user.discordId;
 const A = (req) => req.session.user.access;
 const notify = (id, text) => { (db.notifications[id] ||= []).push({ text, at: Date.now() }); };
-const isStaff = (a) => a.isTeacher || a.isAdmin || a.isCounselor || a.isOffice || a.isDistrict || a.isDiscipline;
+const isStaff = (a) => a.isTeacher || a.isAdmin || a.isCounselor || a.isOffice || a.isDistrict || a.isDiscipline || a.isOpsAP;
 
 // "Jane Smith" -> { first, last }. Returns null if a Discord name isn't a real name.
 function parseName(display) {
@@ -308,8 +310,8 @@ T.get('/me', (req, res) => {
   const a = A(req), p = req.profile;
   res.json({
     name: staffName(p), onboarded: Boolean(p.onboarded), reasons: REASONS, seeAll: seeAll(req),
-    flags: { teacher: a.isTeacher, admin: a.isAdmin, counselor: a.isCounselor, office: a.isOffice, district: a.isDistrict, discipline: a.isDiscipline },
-    position: p.positionOverride || p.rolePosition,
+    flags: { teacher: a.isTeacher, admin: a.isAdmin, counselor: a.isCounselor, office: a.isOffice, district: a.isDistrict, discipline: a.isDiscipline, titles: a.isDistrict || a.isOpsAP },
+    position: shownPosition(p),
     email: p.email || null,
     detected: parseName(a.displayName),
     robloxUsername: p.robloxUsername || null,
@@ -400,12 +402,12 @@ T.post('/name-requests/:id/:action', adminOnly, (req, res) => {
 });
 
 /* ---- Roster management (administrators) ---- */
-T.get('/roster', adminOnly, (req, res) => {
+T.get('/roster', (req, res, next) => rosterViewer(req, res, next), (req, res) => {
   res.json({
     positions: POSITIONS,
     staff: Object.values(db.staff).map((p) => ({
       id: p.id, name: staffName(p), rolePosition: p.rolePosition, override: p.positionOverride || '',
-      active: p.active !== false, onboarded: Boolean(p.onboarded), roblox: p.robloxUsername || '',
+      active: p.active !== false, onboarded: Boolean(p.onboarded), roblox: p.robloxUsername || '', title: p.title || '', district: Boolean(p.isDistrict),
     })).sort((a, b) => a.name.localeCompare(b.name)),
   });
 });
@@ -421,7 +423,7 @@ T.post('/roster/:id/position', adminOnly, (req, res) => {
 });
 
 // Re-checks everyone's Discord roles and adds new staff to the roster.
-T.post('/roster/refresh', adminOnly, async (req, res) => {
+T.post('/roster/refresh', (req, res, next) => rosterViewer(req, res, next), async (req, res) => {
   try {
     const members = await getStaffMembers();
     const seen = new Set();
@@ -630,12 +632,14 @@ T.get('/teachers', adminOnly, (req, res) => {
 });
 
 /* ---- District Team: usernames, pictures, courses ---- */
+const titleEditor = (req, res, next) => (A(req).isDistrict || A(req).isOpsAP ? next() : bad(res, 'Not allowed', 403));
+const rosterViewer = (req, res, next) => (A(req).isAdmin || A(req).isOpsAP ? next() : bad(res, 'Not allowed', 403));
 const districtOnly = (req, res, next) => (A(req).isDistrict ? next() : bad(res, 'District Team only', 403));
 const picture = (v) => typeof v === 'string' && v.length < 300_000 && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(v);
 
 T.get('/district', districtOnly, (req, res) => res.json({
   courses: allCourses(),
-  staff: Object.values(db.staff).map((p) => ({ id: p.id, name: staffName(p), roblox: p.robloxUsername || '', position: p.positionOverride || p.rolePosition || '', title: p.title || '', active: p.active !== false }))
+  staff: Object.values(db.staff).map((p) => ({ id: p.id, name: staffName(p), roblox: p.robloxUsername || '', position: shownPosition(p) || '', title: p.title || '', active: p.active !== false }))
     .sort((a, b) => a.name.localeCompare(b.name)),
 }));
 
@@ -654,7 +658,7 @@ T.post('/district/staff/:id', districtOnly, async (req, res) => {
   res.json({ ok: true });
 });
 
-T.post('/district/title/:id', districtOnly, (req, res) => {
+T.post('/district/title/:id', titleEditor, (req, res) => {
   const p = db.staff[req.params.id];
   if (!p) return bad(res, 'Staff member not found', 404);
   p.title = str(req.body.title, 60);
@@ -709,7 +713,7 @@ function mailItem(userId, e, full) {
 T.get('/mail/directory', (req, res) => {
   res.json({
     people: Object.values(db.staff).filter(mailable).map((p) => ({
-      id: p.id, name: staffName(p), email: p.email, avatar: p.avatar || '', position: p.positionOverride || p.rolePosition || '',
+      id: p.id, name: staffName(p), email: p.email, avatar: p.avatar || '', position: shownPosition(p) || '',
     })).sort((a, b) => a.name.localeCompare(b.name)),
   });
 });
@@ -851,7 +855,7 @@ app.get('/api/roster', (req, res) => {
   const staff = Object.values(db.staff)
     .filter((p) => p.active !== false && (p.first || p.displayName))
     .map((p) => {
-      const position = p.positionOverride || p.rolePosition;
+      const position = shownPosition(p);
       return { name: staffName(p), last: p.last || p.displayName || '', position, title: p.title || '', subject: position === 'Instructional' ? subjectOf(p) : '', avatar: p.customAvatar || p.avatar || '' };
     })
     .filter((p) => p.position)
