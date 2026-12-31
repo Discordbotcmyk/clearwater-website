@@ -340,8 +340,22 @@
       return h('tr', {}, h('td', {}, name), h('td', {}, grade),
         h('td', {}, h('button', { class: 'btn small', onclick: () => send('/api/staff/district/course/' + c.id, { name: name.value, grade: grade.value }) }, 'Save')));
     };
+    const titleRow = (p) => {
+      const title = h('input', { value: p.title, maxlength: 60, placeholder: 'Exact position, e.g. Superintendent' });
+      return h('tr', {}, h('td', {}, p.name), h('td', {}, p.active ? p.position || 'None' : 'No staff role'), h('td', {}, title),
+        h('td', {}, h('button', { class: 'btn small', onclick: () => send('/api/staff/district/title/' + p.id, { title: title.value }) }, 'Save')));
+    };
+    const refresh = h('button', { class: 'btn', onclick: async () => {
+      refresh.disabled = true; refresh.textContent = 'Refreshing…';
+      try {
+        const r = await api('/api/staff/roster/refresh', { method: 'POST', body: {} });
+        toast(`Refreshed: ${r.added} added, ${r.updated} checked, ${r.needSignIn} still need to sign in`);
+      } catch (e) { toast(e.message); }
+      vDistrict();
+    } }, 'Refresh roster');
     const table = (heads, rows) => h('div', { class: 'scroll' }, h('table', {}, h('tr', {}, heads.map((t) => h('th', {}, t))), rows));
     mount(main, h('h1', {}, 'District Team'),
+      h('h2', {}, 'Roster positions'), h('p', {}, refresh), table(['Name', 'Position', 'Exact position', ''], d.staff.map(titleRow)),
       h('h2', {}, 'Staff usernames and roster pictures'), table(['Name', 'Roblox username', 'Picture (under 200 KB)', ''], d.staff.map(person)),
       h('h2', {}, 'Courses'), table(['Course name', 'Grade', ''], d.courses.map(course)));
   }
