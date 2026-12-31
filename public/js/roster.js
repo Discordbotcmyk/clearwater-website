@@ -1,5 +1,5 @@
 (async () => {
-  const ORDER = ['District Team', 'Campus Leadership', 'Guidance Counselor', 'Office Manager', 'Office Secretary', 'Instructional'];
+  const ORDER = ['Campus Leadership', 'Discipline Team', 'Guidance Counselor', 'Office Manager', 'Office Secretary', 'Instructional'];
   const list = $('#roster');
 
   const card = (s) => h('div', { class: 'rcard' },
