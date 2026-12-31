@@ -4,7 +4,7 @@
 
   const card = (s) => h('div', { class: 'rcard' },
     h('div', { class: 'frame' }, s.avatar ? h('img', { src: s.avatar, alt: '', loading: 'lazy' }) : h('span', {}, s.name[0])),
-    h('div', {}, h('b', {}, s.name), h('p', {}, s.position + (s.subject ? ', ' + s.subject : ''))));
+    h('div', {}, h('b', {}, s.name), h('p', {}, s.position + (s.subject ? ', ' + s.subject : '')), s.title && h('p', {}, s.title)));
 
   try {
     const { staff } = await api('/api/roster');
