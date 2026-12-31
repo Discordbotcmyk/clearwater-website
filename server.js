@@ -6,8 +6,9 @@ const helmet = require('helmet');
 const session = require('express-session');
 const rateLimit = require('express-rate-limit');
 const { getMemberAccess, getStaffMembers } = require('./bot/bot');
+const notify_ = require('./bot/notify');
 const { db, save, uid } = require('./db');
-const { apply, allCourses, coursesForGrade, getCourse } = require('./courses');
+const { apply, addCourse, removeCourse, allCourses, coursesForGrade, getCourse } = require('./courses');
 const { lookupRoblox, robloxAvatar } = require('./roblox');
 
 db.nameRequests ||= [];
@@ -44,7 +45,7 @@ app.use(helmet({
   },
 }));
 app.use('/api/staff/positions', express.json({ limit: '400kb' })); // logo uploads
-app.use(['/api/staff/district', '/api/staff/banner'], express.json({ limit: '400kb' }));
+app.use(['/api/staff/district', '/api/staff/banner', '/api/staff/positions'], express.json({ limit: '400kb' }));
 app.use(express.json({ limit: '50kb' }));
 app.use(rateLimit({ windowMs: 60_000, max: 240 }));
 app.use(session({
@@ -575,6 +576,7 @@ T.post('/discipline/:id/handle', disciplineOrAdmin, (req, res) => {
     body: `Your referral for ${d.studentName} (${d.reason}) was handled by ${d.handledBy}.`,
   };
   (db.mailbox[d.byId] ||= []).push({ mid, folder: 'inbox', read: false, starred: false });
+  notify_.mailAlert(d.byId);
   save();
   res.json({ ok: true });
 });
@@ -662,6 +664,21 @@ T.post('/district/title/:id', titleEditor, (req, res) => {
   const p = db.staff[req.params.id];
   if (!p) return bad(res, 'Staff member not found', 404);
   p.title = str(req.body.title, 60);
+  save();
+  res.json({ ok: true });
+});
+
+T.post('/district/courses', districtOnly, (req, res) => {
+  const name = str(req.body.name, 80), grade = Number(req.body.grade);
+  if (!name || !GRADES.includes(grade)) return bad(res, 'Enter a course name and grade.');
+  addCourse(name, grade);
+  save();
+  res.json({ ok: true });
+});
+
+T.delete('/district/course/:id', districtOnly, (req, res) => {
+  if (!getCourse(req.params.id)) return bad(res, 'Course not found', 404);
+  removeCourse(req.params.id);
   save();
   res.json({ ok: true });
 });
@@ -764,6 +781,7 @@ T.post('/mail/send', (req, res) => {
   for (const id of new Set([...to, ...cc, ...bcc])) {
     (db.mailbox[id] ||= []).push({ mid, folder: 'inbox', read: false, starred: false });
   }
+  for (const id of new Set([...to, ...cc, ...bcc])) if (id !== me(req)) notify_.mailAlert(id);
   if (req.body.draftId) db.drafts[me(req)] = (db.drafts[me(req)] || []).filter((d) => d.id !== req.body.draftId);
   save();
   res.json({ ok: true });
@@ -812,37 +830,83 @@ T.post('/mail/action', (req, res) => {
 });
 
 /* ---- Careers management (admin) ---- */
-T.get('/careers', adminOnly, (req, res) => res.json({ positions: db.positions, applications: [...db.applications].reverse() }));
+// Only the person who added a position manages it. Positions added before this update have no owner.
+const owns = (req, p) => Boolean(p) && (!p.createdBy || p.createdBy === me(req));
+const myApplication = (req) => db.applications.find((a) => a.id === req.params.id && owns(req, db.positions.find((p) => p.id === a.positionId)));
+
+function readPosition(body) {
+  const title = str(body.title, 100), description = str(body.description, 3000);
+  const questions = (Array.isArray(body.questions) ? body.questions : []).map((q) => str(q, 300)).filter(Boolean).slice(0, 15);
+  const logo = typeof body.logo === 'string' ? body.logo : '';
+  if (!title || !description) return { error: 'Add a position name and description.' };
+  if (logo && !picture(logo)) return { error: 'Logo must be a PNG, JPG or WEBP under 200 KB.' };
+  return { data: { title, description, questions, ...(logo && { logo }) } };
+}
+
+T.get('/careers', adminOnly, (req, res) => {
+  const positions = db.positions.filter((p) => owns(req, p));
+  const ids = new Set(positions.map((p) => p.id));
+  res.json({
+    positions,
+    applications: db.applications.filter((a) => ids.has(a.positionId)).reverse(),
+    archived: (db.archive || []).filter((p) => owns(req, p)).reverse(),
+  });
+});
 
 T.post('/positions', adminOnly, (req, res) => {
-  const title = str(req.body.title, 100), description = str(req.body.description, 3000);
-  const questions = (Array.isArray(req.body.questions) ? req.body.questions : []).map((q) => str(q, 300)).filter(Boolean).slice(0, 15);
-  const logo = typeof req.body.logo === 'string' ? req.body.logo : '';
-  if (!title || !description) return bad(res, 'Add a position name and description.');
-  if (logo && (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(logo) || logo.length > 300_000)) {
-    return bad(res, 'Logo must be a PNG, JPG or WEBP under 200 KB.');
-  }
-  db.positions.push({ id: uid(), title, description, logo, questions, createdAt: Date.now() });
+  const { error, data } = readPosition(req.body);
+  if (error) return bad(res, error);
+  db.positions.push({ logo: '', ...data, id: uid(), createdBy: me(req), createdAt: Date.now() });
   save();
+  res.json({ ok: true });
+});
+
+// Edits go live 15 seconds after saving.
+T.post('/positions/:id/edit', adminOnly, (req, res) => {
+  if (!owns(req, db.positions.find((p) => p.id === req.params.id))) return bad(res, 'Not found', 404);
+  const { error, data } = readPosition(req.body);
+  if (error) return bad(res, error);
+  setTimeout(() => {
+    const p = db.positions.find((x) => x.id === req.params.id);
+    if (p) { Object.assign(p, data); save(); }
+  }, 15_000);
   res.json({ ok: true });
 });
 
 T.delete('/positions/:id', adminOnly, (req, res) => {
-  db.positions = db.positions.filter((p) => p.id !== req.params.id);
+  const p = db.positions.find((x) => x.id === req.params.id);
+  if (!owns(req, p)) return bad(res, 'Not found', 404);
+  (db.archive ||= []).push(p);
+  db.positions = db.positions.filter((x) => x !== p);
   save();
   res.json({ ok: true });
 });
 
-T.post('/applications/:id/handle', adminOnly, (req, res) => {
-  const a = db.applications.find((x) => x.id === req.params.id);
-  if (!a) return bad(res, 'Not found', 404);
-  a.status = 'archived'; a.handledBy = who(req); save();
+T.post('/positions/:id/restore', adminOnly, (req, res) => {
+  const p = (db.archive || []).find((x) => x.id === req.params.id);
+  if (!owns(req, p)) return bad(res, 'Not found', 404);
+  db.archive = db.archive.filter((x) => x !== p);
+  db.applications = db.applications.filter((a) => a.positionId !== p.id);
+  db.positions.push(p);
+  save();
+  res.json({ ok: true });
+});
+
+T.post('/applications/:id/handle', adminOnly, async (req, res) => {
+  const a = myApplication(req);
+  if (!a || a.status !== 'awaiting') return bad(res, 'Not found', 404);
+  const approve = req.body.decision === 'approve';
+  if (!approve && req.body.decision !== 'deny') return bad(res, 'Choose approve or deny.');
+  if (approve) {
+    try { await notify_.acceptance(a.discord, a.positionTitle); } catch (e) { return bad(res, e.message); }
+  }
+  a.status = 'archived'; a.decision = approve ? 'approved' : 'denied'; a.handledBy = who(req); save();
   res.json({ ok: true });
 });
 
 // Only archived (already handled) applications can be deleted.
 T.delete('/applications/:id', adminOnly, (req, res) => {
-  const a = db.applications.find((x) => x.id === req.params.id);
+  const a = myApplication(req);
   if (!a) return bad(res, 'Not found', 404);
   if (a.status !== 'archived') return bad(res, 'Only archived applications can be deleted.');
   db.applications = db.applications.filter((x) => x.id !== a.id);
