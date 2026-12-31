@@ -10,6 +10,7 @@
     if (ME.seeAll) l.push(['students', 'Students']);
     if (ME.flags.admin) l.push(['referrals', 'Referrals'], ['teachers', 'Teachers'], ['roster', 'Roster'], ['namereq', 'Name Requests'], ['careers', 'Careers']);
     if (ME.flags.discipline && !ME.flags.admin) l.push(['referrals', 'Referrals']);
+    if (ME.flags.titles && !ME.flags.admin) l.push(['roster', 'Roster']);
     if (ME.flags.district) l.push(['district', 'District Team']);
     l.push(['mail', 'Mail'], ['profile', 'My Profile']);
     return l;
@@ -365,10 +366,15 @@
     const rows = d.staff.map((p) => {
       const sel = h('select', {}, h('option', { value: '' }, 'Auto: ' + (p.rolePosition || 'none')),
         d.positions.map((pos) => h('option', { value: pos, selected: p.override === pos }, pos)));
+      const title = h('input', { value: p.title, maxlength: 60, placeholder: 'Job title' });
       return h('tr', {}, h('td', {}, p.name), h('td', {}, p.roblox || '—'),
         h('td', {}, p.active ? (p.onboarded ? 'On roster' : 'Waiting for first sign-in') : 'No staff role'),
-        h('td', {}, sel),
-        h('td', {}, h('button', { class: 'btn small', onclick: async () => {
+        h('td', {}, p.district ? 'District Team' : ME.flags.admin ? sel : p.override || p.rolePosition || 'None'),
+        ME.flags.titles && h('td', {}, title, h('button', { class: 'btn small', onclick: async () => {
+          try { await api('/api/staff/district/title/' + p.id, { method: 'POST', body: { title: title.value } }); toast('Job title saved'); }
+          catch (e) { toast(e.message); }
+        } }, 'Save title')),
+        h('td', {}, ME.flags.admin && !p.district && h('button', { class: 'btn small', onclick: async () => {
           try { await api(`/api/staff/roster/${p.id}/position`, { method: 'POST', body: { position: sel.value } }); toast('Position updated'); }
           catch (e) { toast(e.message); }
         } }, 'Save')));
@@ -383,7 +389,7 @@
         } catch (x) { toast(x.message); }
         vRoster();
       } }, 'Refresh from Discord')), h('br'),
-      h('div', { class: 'scroll' }, h('table', {}, h('tr', {}, ['Name', 'Roblox', 'Status', 'Roster position', ''].map((t) => h('th', {}, t))), rows)));
+      h('div', { class: 'scroll' }, h('table', {}, h('tr', {}, ['Name', 'Roblox', 'Status', 'Roster position', ME.flags.titles && 'Job title', ''].filter((t) => t !== false && t !== undefined).map((t) => h('th', {}, t))), rows)));
   }
 
   async function vNameRequests() {
