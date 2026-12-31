@@ -18,7 +18,7 @@ db.drafts ||= {};
 const app = express();
 const isProd = process.env.NODE_ENV === 'production';
 const GRADES = [10, 11, 12];
-const POSITIONS = ['District Team', 'Campus Leadership', 'Guidance Counselor', 'Office Manager', 'Office Secretary', 'Instructional'];
+const POSITIONS = ['District Team', 'Campus Leadership', 'Discipline Team', 'Guidance Counselor', 'Office Manager', 'Office Secretary', 'Instructional'];
 const REASONS = [
   'Disrespect toward staff', 'Disruption in class', 'Tardy / skipping class',
   'Dress code violation', 'Cell phone / device misuse', 'Inappropriate language',
@@ -71,7 +71,7 @@ const bad = (res, msg, code = 400) => res.status(code).json({ error: msg });
 const me = (req) => req.session.user.discordId;
 const A = (req) => req.session.user.access;
 const notify = (id, text) => { (db.notifications[id] ||= []).push({ text, at: Date.now() }); };
-const isStaff = (a) => a.isTeacher || a.isAdmin || a.isCounselor || a.isOffice || a.isDistrict;
+const isStaff = (a) => a.isTeacher || a.isAdmin || a.isCounselor || a.isOffice || a.isDistrict || a.isDiscipline;
 
 // "Jane Smith" -> { first, last }. Returns null if a Discord name isn't a real name.
 function parseName(display) {
@@ -81,6 +81,7 @@ function parseName(display) {
 }
 const rolePosition = (a) =>
   a.isDistrict ? 'District Team' : a.isAdmin ? 'Campus Leadership'
+    : a.isDiscipline ? 'Discipline Team'
     : a.isCounselor ? 'Guidance Counselor'
       : a.isOfficeManager ? 'Office Manager'
         : a.isOfficeSecretary ? 'Office Secretary'
@@ -296,7 +297,7 @@ T.use((req, res, next) => {
   const p = (db.staff[me(req)] ||= { id: me(req), courses: [] });
   Object.assign(p, {
     displayName: a.displayName, isTeacher: a.isTeacher, isAdmin: a.isAdmin,
-    isCounselor: a.isCounselor, isOffice: a.isOffice, isDistrict: a.isDistrict, rolePosition: rolePosition(a), active: true,
+    isCounselor: a.isCounselor, isOffice: a.isOffice, isDistrict: a.isDistrict, isDiscipline: a.isDiscipline, rolePosition: rolePosition(a), active: true,
   });
   req.profile = p;
   next();
@@ -307,7 +308,7 @@ T.get('/me', (req, res) => {
   const a = A(req), p = req.profile;
   res.json({
     name: staffName(p), onboarded: Boolean(p.onboarded), reasons: REASONS, seeAll: seeAll(req),
-    flags: { teacher: a.isTeacher, admin: a.isAdmin, counselor: a.isCounselor, office: a.isOffice, district: a.isDistrict },
+    flags: { teacher: a.isTeacher, admin: a.isAdmin, counselor: a.isCounselor, office: a.isOffice, district: a.isDistrict, discipline: a.isDiscipline },
     position: p.positionOverride || p.rolePosition,
     email: p.email || null,
     detected: parseName(a.displayName),
@@ -348,7 +349,7 @@ T.use((req, res, next) => {
   next();
 });
 
-const seeAll = (req) => A(req).isAdmin || A(req).isCounselor || A(req).isOffice;
+const seeAll = (req) => A(req).isAdmin || A(req).isCounselor || A(req).isOffice || A(req).isDiscipline;
 // Only the course's own instructor can post materials.
 const isInstructor = (req, cid) => A(req).isTeacher && db.staff[me(req)].courses.includes(cid);
 // Campus leadership can also grade and edit any course.
@@ -439,7 +440,7 @@ T.post('/roster/refresh', adminOnly, async (req, res) => {
       }
       Object.assign(p, {
         displayName: m.displayName, isTeacher: m.access.isTeacher, isAdmin: m.access.isAdmin,
-        isCounselor: m.access.isCounselor, isOffice: m.access.isOffice, isDistrict: m.access.isDistrict,
+        isCounselor: m.access.isCounselor, isOffice: m.access.isOffice, isDistrict: m.access.isDistrict, isDiscipline: m.access.isDiscipline,
         rolePosition: rolePosition(m.access), active: true,
       });
       if (p.robloxId) p.avatar = (await robloxAvatar(p.robloxId)) || p.avatar || '';
@@ -557,17 +558,28 @@ T.post('/discipline', (req, res) => {
   res.json({ ok: true });
 });
 
-T.get('/discipline', adminOnly, (req, res) => res.json({ referrals: [...db.discipline].reverse() }));
-T.post('/discipline/:id/review', adminOnly, (req, res) => {
+const disciplineOrAdmin = (req, res, next) => (A(req).isDiscipline || A(req).isAdmin ? next() : bad(res, 'Not allowed', 403));
+T.get('/discipline', disciplineOrAdmin, (req, res) => res.json({ referrals: [...db.discipline].reverse() }));
+T.post('/discipline/:id/handle', disciplineOrAdmin, (req, res) => {
   const d = db.discipline.find((x) => x.id === req.params.id);
   if (!d) return bad(res, 'Not found', 404);
-  d.status = 'reviewed'; d.reviewedBy = who(req); save();
+  if (d.status !== 'pending') return bad(res, 'This referral was already handled.');
+  d.status = 'handled'; d.handledBy = who(req);
+  // Tell the person who wrote it through the portal mail.
+  const mid = uid();
+  db.mailMsgs[mid] = {
+    id: mid, from: me(req), to: [d.byId], cc: [], bcc: [], sentAt: Date.now(),
+    subject: `Referral handled: ${d.studentName}`,
+    body: `Your referral for ${d.studentName} (${d.reason}) was handled by ${d.handledBy}.`,
+  };
+  (db.mailbox[d.byId] ||= []).push({ mid, folder: 'inbox', read: false, starred: false });
+  save();
   res.json({ ok: true });
 });
 
 /* ---- Counseling inbox ---- */
 const counselorOrAdmin = (req, res, next) => (A(req).isCounselor || A(req).isAdmin ? next() : bad(res, 'Not allowed', 403));
-T.get('/counseling', counselorOrAdmin, (req, res) => res.json({ requests: [...db.counseling].reverse() }));
+T.get('/counseling', (req, res, next) => (A(req).isDiscipline ? next() : counselorOrAdmin(req, res, next)), (req, res) => res.json({ requests: [...db.counseling].reverse() }));
 T.post('/counseling/:id/handle', counselorOrAdmin, (req, res) => {
   const r = db.counseling.find((x) => x.id === req.params.id);
   if (!r) return bad(res, 'Not found', 404);
@@ -596,8 +608,8 @@ T.get('/student/:id', needSeeAll, (req, res) => {
   const courses = coursesForGrade(effGrade(s)).map((c) => ({ id: c.id, name: c.name, ...courseGrades(c.id, s.id) }));
   res.json({
     id: s.id, name: fullName(s), grade: effGrade(s), courses,
-    counseling: A(req).isCounselor || A(req).isAdmin ? db.counseling.filter((r) => r.studentId === s.id).reverse() : null,
-    discipline: A(req).isAdmin ? db.discipline.filter((d) => d.studentId === s.id).reverse() : null,
+    counseling: A(req).isCounselor || A(req).isAdmin || A(req).isDiscipline ? db.counseling.filter((r) => r.studentId === s.id).reverse() : null,
+    discipline: A(req).isAdmin || A(req).isDiscipline ? db.discipline.filter((d) => d.studentId === s.id).reverse() : null,
   });
 });
 
