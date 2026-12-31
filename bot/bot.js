@@ -1,6 +1,6 @@
 const {
   Client, GatewayIntentBits, ModalBuilder, TextInputBuilder, TextInputStyle,
-  ActionRowBuilder, MessageFlags, Events,
+  ActionRowBuilder, MessageFlags, Events, LabelBuilder, StringSelectMenuBuilder,
 } = require('discord.js');
 const R = require('./roles');
 const movement = require('./movement');
@@ -44,18 +44,17 @@ async function getGuild() {
 function accessFor(member) {
   const has = (id) => Boolean(id) && member.roles.cache.has(id);
   const gradeEntry = Object.entries(R.grades).find(([, id]) => has(id));
-  const isDistrict = has(R.districtTeam);
   return {
     grade: gradeEntry ? Number(gradeEntry[0]) : null,
     isStudent: Boolean(gradeEntry),
     isTeacher: has(R.instructional),
-    // District Team gets everything Campus Leadership can see and do.
-    isAdmin: isDistrict || has(R.campusLeadership),
-    isCounselor: isDistrict || has(R.guidanceCounselor),
+    isAdmin: has(R.districtTeam) || has(R.campusLeadership),
+    isCounselor: has(R.districtTeam) || has(R.guidanceCounselor),
     isOfficeSecretary: has(R.officeSecretary),
     isOfficeManager: has(R.officeManager),
-    isOffice: isDistrict || has(R.officeSecretary) || has(R.officeManager),
-    isDistrict,
+    isOffice: has(R.districtTeam) || has(R.officeSecretary) || has(R.officeManager),
+    isDistrict: has(R.districtTeam),
+    isDiscipline: R.disciplineTeam.some(has),
     displayName: member.displayName,
   };
 }
@@ -80,21 +79,19 @@ async function getStaffMembers() {
   return [...members.values()]
     .filter((m) => !m.user.bot)
     .map((m) => ({ id: m.id, displayName: m.displayName, access: accessFor(m) }))
-    .filter(({ access: a }) => a.isTeacher || a.isAdmin || a.isCounselor || a.isOffice || a.isDistrict);
+    .filter(({ access: a }) => a.isTeacher || a.isAdmin || a.isCounselor || a.isOffice || a.isDistrict || a.isDiscipline);
 }
 
 /* ---------- New members ---------- */
 client.on(Events.GuildMemberAdd, async (member) => {
   if (member.guild.id !== guildId() || member.user.bot) return;
-
   try {
     await member.roles.add(JOIN_ROLE);
   } catch (e) {
     console.error('Could not add the join role:', e.message);
   }
-
   try {
-    const id = process.env.WELCOME_CHANNEL_ID;
+    const id = String(process.env.WELCOME_CHANNEL_ID || '').trim();
     const channel = id ? await member.guild.channels.fetch(id) : member.guild.systemChannel;
     if (!channel) return console.error('No welcome channel. Set WELCOME_CHANNEL_ID.');
     await channel.send({
@@ -106,27 +103,34 @@ client.on(Events.GuildMemberAdd, async (member) => {
   }
 });
 
+const gradeMenu = () =>
+  new LabelBuilder().setLabel('Grade level').setStringSelectMenuComponent(
+    new StringSelectMenuBuilder().setCustomId('grade').setPlaceholder('Choose your grade').setRequired(true)
+      .addOptions([10, 11, 12].map((g) => ({ label: `${g}th Grade`, value: String(g) }))));
+
+// A text box wrapped in a label, so it can sit beside the grade menu.
+const textLabel = (id, label, max, placeholder) =>
+  new LabelBuilder().setLabel(label).setTextInputComponent(
+    new TextInputBuilder().setCustomId(id).setStyle(TextInputStyle.Short)
+      .setMaxLength(max).setPlaceholder(placeholder).setRequired(true));
+
 /* ---------- /registration ---------- */
 const cleanName = (v) => {
   const s = String(v || '').trim().slice(0, 40);
   return /^\p{L}[\p{L}'\- ]*$/u.test(s) ? s : '';
 };
 
-const inputRow = (id, label, max, placeholder) =>
-  new ActionRowBuilder().addComponents(
-    new TextInputBuilder()
-      .setCustomId(id).setLabel(label).setStyle(TextInputStyle.Short)
-      .setMaxLength(max).setPlaceholder(placeholder).setRequired(true)
-  );
-
 async function handleRegistration(i) {
   const reply = (content) => i.reply({ content, flags: MessageFlags.Ephemeral });
   const first = cleanName(i.fields.getTextInputValue('first'));
   const last = cleanName(i.fields.getTextInputValue('last'));
-  const grade = Number(i.fields.getTextInputValue('grade').trim());
+  const grade = Number(i.fields.getStringSelectValues('grade')[0]);
 
   if (!first || !last) return reply('Please enter your first and last name using letters only.');
-  if (!R.grades[grade]) return reply('Grade level must be 10, 11 or 12.');
+  if (!R.grades[grade]) {
+    console.error(`ROLE_GRADE_${grade} is not set in the environment variables.`);
+    return reply('Registration is not set up for that grade yet. Please contact campus leadership.');
+  }
 
   const member = i.member;
   if (Object.values(R.grades).some((id) => id && member.roles.cache.has(id))) {
@@ -137,9 +141,7 @@ async function handleRegistration(i) {
   const done = (content) => i.editReply(content);
   const rb = await lookupRoblox(i.fields.getTextInputValue('roblox').trim());
   if (!rb) return done('That Roblox username was not found.');
-  if (Object.values(db.students).some((s) => s.robloxId === rb.id && s.id !== member.id)) {
-    return done('That Roblox account is already registered. Please contact the school office.');
-  }
+  if (Object.values(db.students).some((s) => s.robloxId === rb.id && s.id !== member.id)) return done('That Roblox account is already registered. Please contact the school office.');
 
   try {
     await member.roles.add(R.grades[grade]);
@@ -180,11 +182,11 @@ client.on(Events.InteractionCreate, async (i) => {
       const modal = new ModalBuilder()
         .setCustomId('registration_modal')
         .setTitle('Clearwater High School Registration')
-        .addComponents(
-          inputRow('first', 'Student first name', 40, 'First name'),
-          inputRow('last', 'Student last name', 40, 'Last name'),
-          inputRow('grade', 'Grade level (10, 11 or 12)', 2, '10, 11 or 12'),
-          inputRow('roblox', 'Roblox username', 20, 'Username, not display name')
+        .addLabelComponents(
+          textLabel('first', 'Student first name', 40, 'First name'),
+          textLabel('last', 'Student last name', 40, 'Last name'),
+          gradeMenu(),
+          textLabel('roblox', 'Roblox username', 20, 'Username, not display name')
         );
       return await i.showModal(modal);
     }
