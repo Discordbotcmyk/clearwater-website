@@ -438,9 +438,9 @@
 
   async function vCareers() {
     const d = await api('/api/staff/careers');
-    const positions = d.positions.map((p) => h('div', { class: 'panel' }, h('b', {}, p.title), ' ',
-      h('button', { class: 'btn small', onclick: () => { const box = popup(positionForm(p, () => box.remove())); } }, 'Edit'), ' ',
-      h('button', { class: 'btn small ghost', onclick: async () => { if (confirm('Move this position to the archive?') && await call('/api/staff/positions/' + p.id, 'DELETE')) vCareers(); } }, 'Delete')));
+    const positions = d.positions.map((p) => h('div', { class: 'panel' }, h('b', {}, p.title), p.postedBy && h('span', { class: 'muted' }, ` (posted by ${p.postedBy})`), ' ',
+      p.canEdit && h('button', { class: 'btn small', onclick: () => { const box = popup(positionForm(p, () => box.remove())); } }, 'Edit'), ' ',
+      p.canEdit && h('button', { class: 'btn small ghost', onclick: async () => { if (confirm('Move this position to the archive?') && await call('/api/staff/positions/' + p.id, 'DELETE')) vCareers(); } }, 'Delete')));
     const decide = (a) => {
       const choose = async (decision) => {
         box.remove();
@@ -453,8 +453,8 @@
     const appCard = (a) => h('div', { class: 'panel' }, h('span', { class: 'tag' }, a.positionTitle), a.decision && h('span', { class: 'tag done' }, a.decision),
       h('h2', {}, a.name), h('p', { class: 'muted' }, 'Discord: ' + a.discord),
       a.answers.map((x) => h('p', {}, h('b', {}, x.q), h('br'), x.a || '(blank)')),
-      a.status === 'awaiting' && h('button', { class: 'btn small', onclick: () => decide(a) }, 'Handle'),
-      a.status === 'archived' && h('button', { class: 'btn small ghost', onclick: async () => {
+      a.status === 'awaiting' && a.canHandle && h('button', { class: 'btn small', onclick: () => decide(a) }, 'Handle'),
+      a.status === 'archived' && a.canHandle && h('button', { class: 'btn small ghost', onclick: async () => {
         if (confirm('Permanently delete this application?') && await call('/api/staff/applications/' + a.id, 'DELETE')) vCareers();
       } }, 'Delete'));
     const openArchive = () => {
@@ -466,7 +466,7 @@
     const fab = h('button', { class: 'btn', onclick: openArchive }, '🗄 Archive');
     Object.assign(fab.style, { position: 'fixed', right: '24px', bottom: '24px' });
     const awaiting = d.applications.filter((a) => a.status === 'awaiting'), handled = d.applications.filter((a) => a.status === 'archived');
-    mount(main, h('h1', {}, 'Careers'), positionForm(null, vCareers), h('h2', {}, 'Your open positions'), positions.length ? positions : h('p', { class: 'muted' }, 'None yet.'),
+    mount(main, h('h1', {}, 'Careers'), positionForm(null, vCareers), h('h2', {}, 'Open positions'), positions.length ? positions : h('p', { class: 'muted' }, 'None yet.'),
       h('h2', {}, `Awaiting applications (${awaiting.length})`), awaiting.length ? awaiting.map(appCard) : h('p', { class: 'muted' }, 'None awaiting.'),
       h('h2', {}, `Handled applications (${handled.length})`), handled.length ? handled.map(appCard) : h('p', { class: 'muted' }, 'None yet.'), fab);
   }
