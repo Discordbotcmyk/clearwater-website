@@ -27,10 +27,22 @@ for (const [grade, list] of Object.entries(BY_GRADE)) {
 
 const { db } = require('./db');
 const apply = (c) => Object.assign(c, db.courseEdits?.[c.id], { banner: db.banners?.[c.id] || '' });
+all.push(...(db.customCourses || []));
+for (let n = all.length - 1; n >= 0; n--) if ((db.removedCourses || []).includes(all[n].id)) all.splice(n, 1);
 all.forEach(apply);
 
 module.exports = {
   apply,
+  addCourse(name, grade) {
+    const id = `${grade}-c${Date.now().toString(36)}`;
+    const course = { id, grade, key: id, name, period: all.filter((c) => c.grade === grade).length + 1 };
+    (db.customCourses ||= []).push({ ...course });
+    all.push(apply(course));
+  },
+  removeCourse(id) {
+    (db.removedCourses ||= []).push(id);
+    all.splice(all.findIndex((c) => c.id === id), 1);
+  },
   allCourses: () => all,
   coursesForGrade: (g) => all.filter((c) => c.grade === g),
   getCourse: (id) => all.find((c) => c.id === id),
