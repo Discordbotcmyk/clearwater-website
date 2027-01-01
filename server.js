@@ -17,6 +17,17 @@ db.mailbox ||= {};
 db.drafts ||= {};
 
 const app = express();
+const PAGES = ['about', 'campus', 'roster', 'careers'];
+app.use((req, res, next) => {
+  const [url, query] = req.url.split('?');
+  const search = query ? '?' + query : '';
+  if (url === '/index.html') return res.redirect(301, '/' + search);
+  const name = url.slice(1).replace(/\.html$/, '');
+  if (!PAGES.includes(name)) return next();
+  if (url.endsWith('.html')) return res.redirect(301, `/${name}${search}`);
+  req.url = `/${name}.html${search}`; // serve the file, but keep the clean address
+  next();
+});
 app.use(require('./maintenance'));
 const isProd = process.env.NODE_ENV === 'production';
 const GRADES = [10, 11, 12];
