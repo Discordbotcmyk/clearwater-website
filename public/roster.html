@@ -8,22 +8,22 @@
   <link rel="stylesheet" href="/css/style.css">
   <link rel="stylesheet" href="/css/portal.css?v=7">
   <link rel="stylesheet" href="/css/public.css">
-  <link rel="stylesheet" href="/css/home.css?v=2">
+  <link rel="stylesheet" href="/css/home.css?v=3">
 </head>
 <body class="school plain">
-  <div class="s-top"><a href="/auth/login?type=student">Student Portal</a><a href="/auth/login?type=staff">Staff Portal</a></div>
-  <header class="s-head">
-    <img src="/images/logo.png" alt="">
-    <div><strong>Clearwater High School</strong><span>Home of the Sharks</span></div>
-  </header>
-  <nav class="s-nav">
-    <a href="/">Home</a><a href="/about.html">About</a><a href="/campus.html">Campus</a><a href="/roster.html">Staff Directory</a><a href="/careers.html">Careers</a>
-  </nav>
-  <main class="s-main">
-    <h1>Our Staff</h1>
-    <div id="roster"></div>
-  </main>
-  <footer class="s-foot">&copy; Clearwater High School. All rights reserved.</footer>
+  <div class="s-top"><div class="wide"><a href="/auth/login?type=student">Student Portal</a><a href="/auth/login?type=staff">Staff Portal</a></div></div>
+  <header class="s-head"><div class="wide">
+    <a class="brand" href="/"><img src="/images/logo.png" alt=""><span><strong>Clearwater High School</strong><span>Home of the Sharks</span></span></a>
+    <nav class="s-nav"><a href="/">Home</a><a href="/about.html">About</a><a href="/campus.html">Campus</a><a class="here" href="/roster.html">Staff Directory</a><a href="/careers.html">Careers</a></nav>
+  </div></header>
+  <div class="s-banner"><div class="wide"><h1>Staff Directory</h1></div></div>
+  <main class="s-main"><div id="roster"></div></main>
+  <footer class="s-foot"><div class="wide">
+    <div><strong>Clearwater High School</strong><br>Home of the Sharks</div>
+    <div><a href="/about.html">About</a><a href="/campus.html">Campus</a></div>
+    <div><a href="/roster.html">Staff Directory</a><a href="/careers.html">Careers</a></div>
+    <small>&copy; Clearwater High School. All rights reserved.</small>
+  </div></footer>
   <div id="toasts"></div>
   <script src="/js/ui.js"></script>
   <script src="/js/roster.js?v=3"></script>
