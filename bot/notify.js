@@ -1,6 +1,6 @@
 const { client } = require('./bot');
 
-const SITE = 'https://clearwater-website-production.up.railway.app/';
+const SITE = 'https://cwhs.online/';
 
 // Tells a staff member they have new portal mail. A failure never blocks the mail itself.
 async function mailAlert(userId) {
