@@ -17,6 +17,7 @@ db.mailbox ||= {};
 db.drafts ||= {};
 
 const app = express();
+app.use(require('./maintenance'));
 const isProd = process.env.NODE_ENV === 'production';
 const GRADES = [10, 11, 12];
 // District Team always shows as District Team, even over a saved position.
