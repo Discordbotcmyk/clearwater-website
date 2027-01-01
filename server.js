@@ -494,7 +494,7 @@ T.post('/assignment', (req, res) => {
     return { type: 'short', text, options: [], answer: '' };
   });
   if (questions.some((q) => !q)) return bad(res, 'Every question needs text, and multiple choice needs 2+ options and a correct answer.');
-  const a = { id: uid(), courseId: c.id, title, type, quarter, points, instructions: str(b.instructions, 2000), questions, createdBy: me(req), createdAt: Date.now() };
+  const a = { id: uid(), courseId: c.id, title, type, quarter, points, instructions: str(b.instructions, 2000), questions, createdBy: me(req), createdByDistrict: Boolean(A(req).isDistrict), createdAt: Date.now() };
   db.assignments.push(a);
   studentsInGrade(c.grade).forEach((s) => notify(s.id, `New ${type} in ${c.name}: ${title}`));
   save();
@@ -832,7 +832,11 @@ T.post('/mail/action', (req, res) => {
 /* ---- Careers management (admin) ---- */
 // Only the person who added a position manages it. Positions added before this update have no owner.
 const owns = (req, p) => Boolean(p) && (!p.createdBy || p.createdBy === me(req));
-const myApplication = (req) => db.applications.find((a) => a.id === req.params.id && owns(req, db.positions.find((p) => p.id === a.positionId)));
+// District Team sees every position. A position posted by District Team can be handled by any District member.
+const byDistrict = (p) => Boolean(p.createdByDistrict || db.staff[p.createdBy]?.isDistrict);
+const canHandle = (req, p) => owns(req, p) || (Boolean(p) && A(req).isDistrict && byDistrict(p));
+const canView = (req, p) => A(req).isDistrict || owns(req, p);
+const myApplication = (req) => db.applications.find((a) => a.id === req.params.id && canHandle(req, db.positions.find((p) => p.id === a.positionId)));
 
 function readPosition(body) {
   const title = str(body.title, 100), description = str(body.description, 3000);
@@ -844,11 +848,12 @@ function readPosition(body) {
 }
 
 T.get('/careers', adminOnly, (req, res) => {
-  const positions = db.positions.filter((p) => owns(req, p));
-  const ids = new Set(positions.map((p) => p.id));
+  const positions = db.positions.filter((p) => canView(req, p));
+  const byId = new Map(positions.map((p) => [p.id, p]));
   res.json({
-    positions,
-    applications: db.applications.filter((a) => ids.has(a.positionId)).reverse(),
+    positions: positions.map((p) => ({ ...p, canEdit: owns(req, p), postedBy: db.staff[p.createdBy] ? staffName(db.staff[p.createdBy]) : '' })),
+    applications: db.applications.filter((a) => byId.has(a.positionId)).reverse()
+      .map((a) => ({ ...a, canHandle: canHandle(req, byId.get(a.positionId)) })),
     archived: (db.archive || []).filter((p) => owns(req, p)).reverse(),
   });
 });
@@ -856,7 +861,7 @@ T.get('/careers', adminOnly, (req, res) => {
 T.post('/positions', adminOnly, (req, res) => {
   const { error, data } = readPosition(req.body);
   if (error) return bad(res, error);
-  db.positions.push({ logo: '', ...data, id: uid(), createdBy: me(req), createdAt: Date.now() });
+  db.positions.push({ logo: '', ...data, id: uid(), createdBy: me(req), createdByDistrict: Boolean(A(req).isDistrict), createdAt: Date.now() });
   save();
   res.json({ ok: true });
 });
