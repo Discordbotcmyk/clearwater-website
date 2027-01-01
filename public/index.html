@@ -3,44 +3,48 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Under Maintenance | Clearwater High School</title>
-  <style>
-    body { margin:0; background:#fff; color:#222; font-family:Arial,Helvetica,sans-serif; text-align:center; }
-    header { background:#0b2d5c; color:#fff; padding:14px; display:flex; justify-content:center; align-items:center; gap:12px; }
-    header img { width:48px; height:48px; }
-    main { padding:36px 16px; }
-    svg { width:320px; max-width:100%; }
-    h1 { font-family:Georgia,serif; color:#0b2d5c; font-size:1.5rem; }
-    #timer { font-size:2.2rem; font-weight:bold; font-variant-numeric:tabular-nums; }
-  </style>
+  <title>Clearwater High School</title>
+  <link rel="icon" href="/images/logo.png">
+  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/css/public.css">
+  <link rel="stylesheet" href="/css/home.css?v=3">
 </head>
-<body>
-  <header><img src="/images/logo.png" alt=""><strong>Clearwater High School</strong></header>
-  <main>
-    <svg viewBox="0 0 320 200" role="img" aria-label="Crane at a construction site">
-      <path d="M0 184H320" stroke="#555" stroke-width="4"/>
-      <path d="M60 184V30M80 184V30M60 60l20 20-20 20 20 20-20 20 20 20-20 20M30 30H280M70 8 30 30M70 8l130 22M70 8v22" fill="none" stroke="#d99a00" stroke-width="5"/>
-      <rect x="25" y="32" width="28" height="22" fill="#555"/>
-      <g>
-        <path d="M230 32v60M230 92l-24 20M230 92l24 20" stroke="#333" stroke-width="2"/>
-        <rect x="200" y="112" width="60" height="26" fill="#a8432f"/>
-        <animateTransform attributeName="transform" type="translate" values="0 0;0 44;0 0" dur="5s" repeatCount="indefinite"/>
-      </g>
-    </svg>
-    <h1>Clearwater High School Website - Under maintenance</h1>
-    <p>The Student Portal and Staff Portal are closed. We expect to reopen at 6:00 PM EST.</p>
-    <div id="timer">--:--:--</div>
-  </main>
-  <script>
-    const end = new Date('2027-01-01T18:00:00-05:00').getTime();
-    function tick() {
-      const s = Math.max(0, Math.ceil((end - Date.now()) / 1000));
-      document.getElementById('timer').textContent =
-        [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map(n => String(n).padStart(2, '0')).join(':');
-      if (s > 0) setTimeout(tick, 250);
-      else setTimeout(() => location.reload(), 5000);
-    }
-    tick();
-  </script>
+<body class="school">
+  <div class="s-top"><div class="wide"><a href="/auth/login?type=student">Student Portal</a><a href="/auth/login?type=staff">Staff Portal</a></div></div>
+  <header class="s-head"><div class="wide">
+    <a class="brand" href="/"><img src="/images/logo.png" alt=""><span><strong>Clearwater High School</strong><span>Home of the Sharks</span></span></a>
+    <nav class="s-nav"><a class="here" href="/">Home</a><a href="/about.html">About</a><a href="/campus.html">Campus</a><a href="/roster.html">Staff Directory</a><a href="/careers.html">Careers</a></nav>
+  </div></header>
+
+  <div class="s-hero">
+    <img src="/images/campus-1.png" alt="Clearwater High School main entrance">
+    <div class="wide"><div class="s-welcome">
+      <h1>Welcome to Clearwater High School</h1>
+      <p>Serving students in grades 10 through 12.</p>
+      <a href="/about.html">About our school</a>
+    </div></div>
+  </div>
+
+  <div class="wide s-cols">
+    <section><h2>Students</h2><p>See your courses and grades, or request to meet with a counselor.</p><a href="/auth/login?type=student">Sign in to the Student Portal</a></section>
+    <section><h2>Faculty and Staff</h2><p>Manage courses, records and school mail.</p><a href="/auth/login?type=staff">Sign in to the Staff Portal</a></section>
+    <section><h2>Work With Us</h2><p>See our open positions and send in an application.</p><a href="/careers.html">View careers</a></section>
+  </div>
+
+  <div class="s-band"><div class="wide s-text">
+    <h2>Our school community</h2>
+    <p>Our students enjoy a great campus, strong leadership and a friendly school community, with the support of our staff.</p>
+    <a href="/roster.html">Meet our staff</a>
+  </div></div>
+
+  <footer class="s-foot"><div class="wide">
+    <div><strong>Clearwater High School</strong><br>Home of the Sharks</div>
+    <div><a href="/about.html">About</a><a href="/campus.html">Campus</a></div>
+    <div><a href="/roster.html">Staff Directory</a><a href="/careers.html">Careers</a></div>
+    <small>&copy; Clearwater High School. All rights reserved.</small>
+  </div></footer>
+
+  <script src="/js/ui.js"></script>
+  <script src="/js/home.js"></script>
 </body>
 </html>
