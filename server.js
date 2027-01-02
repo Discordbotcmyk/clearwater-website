@@ -58,6 +58,7 @@ app.use(helmet({
 }));
 app.use('/api/staff/positions', express.json({ limit: '400kb' })); // logo uploads
 app.use(['/api/staff/district', '/api/staff/banner', '/api/staff/positions'], express.json({ limit: '400kb' }));
+app.use('/api/game', require('./gameapi')({ reasons: () => REASONS, effGrade: (s) => effGrade(s) }));
 app.use(express.json({ limit: '50kb' }));
 app.use(rateLimit({ windowMs: 60_000, max: 240 }));
 app.use(session({
